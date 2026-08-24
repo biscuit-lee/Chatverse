@@ -1,5 +1,6 @@
 package com.prum.chatverse.service;
 
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,6 +31,7 @@ public class UserService {
         this.postRepository = postRepository;
     }
     
+    @Cacheable(value = "users", key = "#userId")
     public UserInfoResponse getUserInfo(Long userId){
         User user = userRepository.findById(userId).orElseThrow();
         return new UserInfoResponse(

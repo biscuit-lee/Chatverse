@@ -2,6 +2,8 @@ package com.prum.chatverse.service;
 
 import java.util.List;
 
+import org.hibernate.annotations.Cache;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import com.prum.chatverse.dto.CommentResponse;
@@ -45,6 +47,7 @@ public class CommentService {
         return mapToResponse(saved);
     }
 
+    @Cacheable(value = "comments", key = "#postId")
     public List<CommentResponse> getCommentsByPostId(Long postId){
         return commentRepository.findByPostId(postId)
         .stream().map(this::mapToResponse).toList();
