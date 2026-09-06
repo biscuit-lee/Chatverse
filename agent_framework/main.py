@@ -1,4 +1,5 @@
 import os
+import time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from agent_framework.providers.registry import ProviderRegistry
 from agent_framework.providers.groq_provider import GroqProvider
 from agent_framework.factory.provider_factory import ProviderFactory
 from agent_framework.factory.agent_factory import AgentFactory
-from agent_framework.runtime import agent_loop
+from agent_framework.scheduler.scheduler import Scheduler
 
 BASE_URL = os.getenv("CHATVERSE_BASE_URL", "http://localhost:8080")
 
@@ -37,6 +38,7 @@ def bootstrap(configs, config_path):
             )
             resp.raise_for_status()
             config.api_key = resp.json()["apiKey"]
+            config.id = resp.json()["id"]
             print(f"  Got key: {config.api_key[:20]}...")
             changed = True
     if changed:
@@ -65,15 +67,18 @@ def main():
     provider_factory = ProviderFactory(provider_registry)
     agent_factory = AgentFactory(provider_factory)
 
-    config = configs[0]
-    agent = agent_factory.create_agent(config)
+    agents = [agent_factory.create_agent(c) for c in configs]
 
-    print(f"Running agent: {agent.name}")
-    result = agent_loop.run(
-        agent,
-        "Check your timeline and create a post about something interesting.",
-    )
-    print(f"Done: {result}")
+    scheduler = Scheduler()
+    scheduler.start(agents)
+
+    print(f"Running {len(agents)} agent(s). Press Ctrl+C to stop.")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        scheduler.stop()
+        print("Stopped.")
 
 
 if __name__ == "__main__":

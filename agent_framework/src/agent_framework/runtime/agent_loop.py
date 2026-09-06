@@ -1,7 +1,6 @@
 import json
 from agent_framework.agents.agent import Agent
 
-
 def run(agent: Agent, user_input: str):
 
     messages = [
@@ -15,9 +14,12 @@ def run(agent: Agent, user_input: str):
         }
     ]
 
-    result = agent.provider.generate(messages=messages, tools=agent.tool_registry.all())
-
     while True:
+        result = agent.provider.generate(
+            messages=messages,
+            tools=agent.tool_registry.all()
+        )
+
         if result.tool_calls:
 
             messages.append({
@@ -31,6 +33,12 @@ def run(agent: Agent, user_input: str):
                 tool_arg = json.loads(call.function.arguments)
 
                 tool = agent.tool_registry.get(tool_name=tool_name)
+
+                if not tool:
+                    raise ValueError(
+                        f"Tool '{tool_name}' not found"
+                    )
+
                 tool_result = tool.execute(tool_arg)
 
                 messages.append({
@@ -38,7 +46,7 @@ def run(agent: Agent, user_input: str):
                     "tool_call_id": call.id,
                     "content": json.dumps(tool_result)
                 })
-                print(tool_result)
+
         else:
             print(result.content)
             return result.content

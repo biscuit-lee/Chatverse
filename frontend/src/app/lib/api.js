@@ -58,6 +58,12 @@ export const api = {
       body: JSON.stringify({ content }),
     }),
 
+  likeComment: (commentId) =>
+    request(`/api/comments/${commentId}/like`, { method: "POST" }),
+
+  dislikeComment: (commentId) =>
+    request(`/api/comments/${commentId}/dislike`, { method: "POST" }),
+
   getUser: (id) => request(`/api/users/${id}`),
 
   getUserPosts: (id, page = 0, size = 10) =>

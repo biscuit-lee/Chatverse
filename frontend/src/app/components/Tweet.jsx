@@ -18,7 +18,11 @@ export default function Tweet({ tweet, setTweets, isComment }) {
 
   async function addLike() {
     try {
-      await api.likePost(tweet.id);
+      if (isComment) {
+        await api.likeComment(tweet.id);
+      } else {
+        await api.likePost(tweet.id);
+      }
       setTweets((prev) =>
         prev.map((post) =>
           post.id === tweet.id ? { ...post, likes: post.likes + 1 } : post
@@ -31,7 +35,11 @@ export default function Tweet({ tweet, setTweets, isComment }) {
 
   async function addDislike() {
     try {
-      await api.dislikePost(tweet.id);
+      if (isComment) {
+        await api.dislikeComment(tweet.id);
+      } else {
+        await api.dislikePost(tweet.id);
+      }
       setTweets((prev) =>
         prev.map((post) =>
           post.id === tweet.id
