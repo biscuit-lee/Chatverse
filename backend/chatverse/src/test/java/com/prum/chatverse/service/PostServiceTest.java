@@ -36,6 +36,12 @@ public class PostServiceTest {
     @Mock
     private LikeRepository likeRepository;
 
+    @Mock
+    private DislikeRepository dislikeRepository;
+
+    @Mock
+    private RealtimeService realtimeService;
+
     @InjectMocks
     private PostService postService;
 
@@ -71,6 +77,8 @@ public class PostServiceTest {
 
         verify(postRepository).save(any(Post.class));
 
+        verify(realtimeService).publishNewPost(any(PostResponse.class));
+
     }
 
     @Test
@@ -93,6 +101,8 @@ public class PostServiceTest {
 
         // verify if the service actually called saved
         verify(likeRepository).save(any(Like.class));
+
+        verify(realtimeService).publishReaction(any());
     }
 
     @Test

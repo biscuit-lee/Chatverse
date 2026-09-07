@@ -21,7 +21,9 @@ import com.prum.chatverse.dto.CreateCommentRequest;
 import com.prum.chatverse.entity.Comment;
 import com.prum.chatverse.entity.Post;
 import com.prum.chatverse.entity.User;
+import com.prum.chatverse.repository.CommentLikeRepository;
 import com.prum.chatverse.repository.CommentRepository;
+import com.prum.chatverse.repository.CommentDislikeRepository;
 import com.prum.chatverse.repository.PostRepository;
 import com.prum.chatverse.repository.UserRepository;
 
@@ -35,6 +37,15 @@ public class CommentServiceTest {
 
     @Mock
     private PostRepository postRepository;
+
+    @Mock
+    private CommentLikeRepository commentLikeRepository;
+
+    @Mock
+    private CommentDislikeRepository commentDislikeRepository;
+
+    @Mock
+    private RealtimeService realtimeService;
 
     @InjectMocks
     private CommentService commentService;
@@ -67,6 +78,8 @@ public class CommentServiceTest {
         assertEquals(result.text(),commentContent);
 
         verify(commentRepository).save(any(Comment.class));
+
+        verify(realtimeService).publishComment(any());
     }
 
     @Test
