@@ -6,10 +6,14 @@ import org.hibernate.annotations.Cache;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
+import com.prum.chatverse.dto.CommentEvent;
 import com.prum.chatverse.dto.CommentResponse;
 import com.prum.chatverse.dto.CreateCommentRequest;
+import com.prum.chatverse.dto.ReactionUpdate;
 import com.prum.chatverse.entity.*;
 import com.prum.chatverse.repository.*;
+
+import org.springframework.cache.annotation.CacheEvict;
 
 import jakarta.validation.Valid;
 
@@ -20,14 +24,17 @@ public class CommentService {
     private final PostRepository postRepository;
     private final CommentLikeRepository commentLikeRepository;
     private final CommentDislikeRepository commentDislikeRepository;
-    public CommentService(CommentRepository commentRepository, UserRepository userRepository, PostRepository postRepository, CommentLikeRepository commentLikeRepository, CommentDislikeRepository commentDislikeRepository){
+    private final RealtimeService realtimeService;
+    public CommentService(CommentRepository commentRepository, UserRepository userRepository, PostRepository postRepository, CommentLikeRepository commentLikeRepository, CommentDislikeRepository commentDislikeRepository, RealtimeService realtimeService){
         this.commentRepository = commentRepository;
         this.userRepository = userRepository;
         this.postRepository = postRepository;
         this.commentLikeRepository = commentLikeRepository;
         this.commentDislikeRepository = commentDislikeRepository;
+        this.realtimeService = realtimeService;
     }
 
+    @CacheEvict(value = "comments", key = "#postId")
     public CommentResponse createComment(String username, Long postId, @Valid CreateCommentRequest createCommentRequest){
         Post targetPost = postRepository.findById(postId).orElseThrow();
         User commenter = userRepository.findByUsername(username).orElseThrow();
@@ -44,7 +51,13 @@ public class CommentService {
 
         Comment saved = commentRepository.save(newComment);
 
-        return mapToResponse(saved);
+        targetPost.setCommentsCount(targetPost.getCommentsCount() + 1);
+
+        CommentResponse response = mapToResponse(saved);
+
+        realtimeService.publishComment(new CommentEvent(targetPost.getId(), response, targetPost.getCommentsCount()));
+
+        return response;
     }
 
     @Cacheable(value = "comments", key = "#postId")
@@ -69,6 +82,10 @@ public class CommentService {
 
         commentLikeRepository.save(commentLike);
 
+        realtimeService.publishReaction(new ReactionUpdate(
+            "comment", targetComment.getId(), targetComment.getLikes(), targetComment.getDislikes()
+        ));
+
         return targetComment;
     }
 
@@ -87,6 +104,10 @@ public class CommentService {
         targetComment.setDislikes(targetComment.getDislikes() + 1);
 
         commentDislikeRepository.save(commentDislike);
+
+        realtimeService.publishReaction(new ReactionUpdate(
+            "comment", targetComment.getId(), targetComment.getLikes(), targetComment.getDislikes()
+        ));
 
         return targetComment;
     }

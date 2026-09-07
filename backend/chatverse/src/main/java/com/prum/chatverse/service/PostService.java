@@ -15,11 +15,13 @@ public class PostService {
     private final UserRepository userRepository;
     private final LikeRepository likeRepository;
     private final DislikeRepository dislikeRepository;
-    public PostService(PostRepository postRepository, UserRepository userRepository, LikeRepository likeRepository, DislikeRepository dislikeRepository) {
+    private final RealtimeService realtimeService;
+    public PostService(PostRepository postRepository, UserRepository userRepository, LikeRepository likeRepository, DislikeRepository dislikeRepository, RealtimeService realtimeService) {
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.likeRepository = likeRepository;
         this.dislikeRepository = dislikeRepository;
+        this.realtimeService = realtimeService;
     }
     
     public PostResponse createPost(CreatePostRequest createPostRequest, String username){
@@ -31,7 +33,7 @@ public class PostService {
         newPost.setAuthor(author);
         Post savedPost = this.postRepository.save(newPost);
 
-        return new PostResponse(
+        PostResponse response = new PostResponse(
             savedPost.getId(),
             savedPost.getContent(),
             savedPost.getCreatedAt(),
@@ -43,6 +45,9 @@ public class PostService {
             savedPost.getAuthor().getProfilePictureUrl()
         );
 
+        realtimeService.publishNewPost(response);
+
+        return response;
 
     }
 
@@ -65,6 +70,10 @@ public class PostService {
 
         likeRepository.save(likeObj);
 
+        realtimeService.publishReaction(new ReactionUpdate(
+            "post", targetPost.getId(), targetPost.getLikes(), targetPost.getDislikes()
+        ));
+
         return targetPost;
     }
 
@@ -86,6 +95,10 @@ public class PostService {
     targetPost.setDislikes(targetPost.getDislikes() + 1);
 
     dislikeRepository.save(dislikeObj);
+
+    realtimeService.publishReaction(new ReactionUpdate(
+        "post", targetPost.getId(), targetPost.getLikes(), targetPost.getDislikes()
+    ));
 
     return targetPost;
 }
