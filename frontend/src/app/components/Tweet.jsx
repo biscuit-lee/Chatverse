@@ -1,6 +1,6 @@
 import { CiHeart } from "react-icons/ci";
 import { VscComment } from "react-icons/vsc";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { IoMdArrowDropdown } from "react-icons/io";
 import { BiSolidDislike } from "react-icons/bi";
 import { BiSolidHeart } from "react-icons/bi";
@@ -9,12 +9,47 @@ import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import Link from "next/link";
 import { api } from "../lib/api";
+import { subscribe } from "../lib/realtime";
 
 dayjs.extend(relativeTime);
 
 export default function Tweet({ tweet, setTweets, isComment }) {
   const [comments, setComments] = useState([]);
   const [commentText, setCommentText] = useState("");
+
+  useEffect(() => {
+    const unsubscribeReactions = subscribe("/topic/reactions", (update) => {
+      if (update.id !== tweet.id) return;
+      setTweets((prev) =>
+        prev.map((item) =>
+          item.id === tweet.id
+            ? { ...item, likes: update.likes, dislikes: update.dislikes }
+            : item
+        )
+      );
+    });
+
+    const unsubscribeComments = subscribe("/topic/comments", (event) => {
+      if (event.postId !== tweet.id) return;
+      setTweets((prev) =>
+        prev.map((item) =>
+          item.id === tweet.id
+            ? { ...item, commentCount: event.commentCount }
+            : item
+        )
+      );
+      setComments((prev) =>
+        prev.length > 0 && !prev.some((c) => c.id === event.comment.id)
+          ? [...prev, event.comment]
+          : prev
+      );
+    });
+
+    return () => {
+      unsubscribeReactions();
+      unsubscribeComments();
+    };
+  }, [tweet.id, setTweets]);
 
   async function addLike() {
     try {

@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect } from "react";
 import { api } from "./api";
+import { connectRealtime, disconnectRealtime } from "./realtime";
 
 const AuthContext = createContext(null);
 
@@ -18,6 +19,14 @@ export function AuthProvider({ children }) {
     }
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    if (user?.token) {
+      connectRealtime(user.token);
+    } else {
+      disconnectRealtime();
+    }
+  }, [user]);
 
   async function login(username, password) {
     const res = await api.login(username, password);

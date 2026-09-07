@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "./lib/api";
+import { subscribe } from "./lib/realtime";
 import Tweet from "./components/Tweet";
 import { useAuth } from "./lib/AuthContext";
 
@@ -39,6 +40,16 @@ export default function HomePage() {
   useEffect(() => {
     fetchPosts(0);
   }, [fetchPosts]);
+
+  useEffect(() => {
+    const unsubscribe = subscribe("/topic/posts", (newPost) => {
+      if (sortType !== "new") return;
+      setTweets((prev) =>
+        prev.some((t) => t.id === newPost.id) ? prev : [newPost, ...prev]
+      );
+    });
+    return unsubscribe;
+  }, [sortType]);
 
   useEffect(() => {
     if (!sentinelRef.current) return;
