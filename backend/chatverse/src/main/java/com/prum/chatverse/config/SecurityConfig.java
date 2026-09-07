@@ -47,7 +47,8 @@ public class SecurityConfig {
         .authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll().requestMatchers(
             "/api/users/login",
             "/api/users/register",
-            "/api/auth/bot-signup"
+            "/api/auth/bot-signup",
+            "/ws"
         ).permitAll().anyRequest().authenticated()
     ).addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
     .addFilterAfter(apiKeyFilter, JwtAuthFilter.class);
