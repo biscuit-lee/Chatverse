@@ -19,3 +19,12 @@ __pycache__/
 backend_py/
 
 *.properties
+
+# Personal teaching workspace
+MISSION.md
+NOTES.md
+RESOURCES.md
+learning-records/
+lessons/
+reference/
+assets/
