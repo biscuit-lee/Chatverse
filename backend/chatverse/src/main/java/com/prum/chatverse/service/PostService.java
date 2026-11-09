@@ -6,6 +6,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import com.prum.chatverse.repository.*;
+
+import jakarta.transaction.Transactional;
+
 import com.prum.chatverse.dto.*;
 import com.prum.chatverse.entity.*;
 
@@ -51,6 +54,7 @@ public class PostService {
 
     }
 
+    @Transactional
     public Post likePost(Long id, String username){
         User liker = userRepository.findByUsername(username).orElseThrow();
         Post targetPost = postRepository.findById(id).orElseThrow();
