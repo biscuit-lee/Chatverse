@@ -7,6 +7,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import com.prum.chatverse.repository.*;
 
+import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 
 import com.prum.chatverse.dto.*;
@@ -19,12 +20,14 @@ public class PostService {
     private final LikeRepository likeRepository;
     private final DislikeRepository dislikeRepository;
     private final RealtimeService realtimeService;
-    public PostService(PostRepository postRepository, UserRepository userRepository, LikeRepository likeRepository, DislikeRepository dislikeRepository, RealtimeService realtimeService) {
+    private final EntityManager entityManager;
+    public PostService(PostRepository postRepository, UserRepository userRepository, LikeRepository likeRepository, DislikeRepository dislikeRepository, RealtimeService realtimeService, EntityManager entityManager) {
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.likeRepository = likeRepository;
         this.dislikeRepository = dislikeRepository;
         this.realtimeService = realtimeService;
+        this.entityManager = entityManager;
     }
     
     public PostResponse createPost(CreatePostRequest createPostRequest, String username){
@@ -70,10 +73,11 @@ public class PostService {
         likeObj.setPost(targetPost);
 
 
-        targetPost.setLikes(targetPost.getLikes() + 1);
+        //targetPost.setLikes(targetPost.getLikes() + 1);
 
         likeRepository.save(likeObj);
-
+        postRepository.addLikesById(targetPost.getId());
+        entityManager.refresh(targetPost);
         realtimeService.publishReaction(new ReactionUpdate(
             "post", targetPost.getId(), targetPost.getLikes(), targetPost.getDislikes()
         ));
@@ -94,6 +98,7 @@ public class PostService {
     Dislike dislikeObj = new Dislike();
     dislikeObj.setDisliker(disliker);
     dislikeObj.setPost(targetPost);
+
 
 
     targetPost.setDislikes(targetPost.getDislikes() + 1);

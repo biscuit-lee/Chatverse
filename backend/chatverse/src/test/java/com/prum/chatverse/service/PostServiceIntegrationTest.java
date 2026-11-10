@@ -2,6 +2,12 @@ package com.prum.chatverse.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -77,8 +83,69 @@ class PostServiceIntegrationTest {
 
         // Assert
         Post updatedPost = postRepository.findById(post.getId()).orElseThrow();
+        assertEquals(1, likedPost.getLikes());
         assertEquals(1, updatedPost.getLikes());
         assertEquals(0, updatedPost.getDislikes());
         assertEquals(true, likeRepository.existsByLikerAndPost(user, updatedPost));
     }
+
+    @Test
+    void concurrentLikesShouldNotBeLost() throws Exception {
+
+        int numberOfUsers = 10;
+
+        // Arrange: create 10 different users
+        List<String> usernames = new ArrayList<>();
+
+        for (int i = 0; i < numberOfUsers; i++) {
+            String username = "concurrentUser" + i;
+
+            User user = new User();
+            user.setUsername(username);
+            userRepository.save(user);
+
+            usernames.add(username);
+        }
+
+        // Create the post
+        User author = userRepository.findByUsername(usernames.get(0))
+                .orElseThrow();
+
+        Post post = new Post();
+        post.setContent("Concurrency test post");
+        post.setAuthor(author);
+
+        post = postRepository.save(post);
+        Long postId = post.getId();
+
+        // Act: 10 users like the same post concurrently
+        ExecutorService executor = Executors.newFixedThreadPool(10);
+
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+
+            for (String username : usernames) {
+                futures.add(executor.submit(() -> {
+                    postService.likePost(postId, username);
+                }));
+            }
+
+            // Wait for all operations and propagate failures
+            for (Future<?> future : futures) {
+                future.get();
+            }
+
+            // Assert
+            Post updated = postRepository.findById(postId)
+                    .orElseThrow();
+
+            assertEquals(10, updated.getLikes());
+            assertEquals(0, updated.getDislikes());
+
+        } finally {
+            executor.shutdown();
+        }
+    }
 }
+
+
