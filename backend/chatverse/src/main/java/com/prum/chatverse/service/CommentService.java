@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.hibernate.annotations.Cache;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import com.prum.chatverse.dto.CommentEvent;
@@ -16,6 +17,8 @@ import com.prum.chatverse.repository.*;
 import org.springframework.cache.annotation.CacheEvict;
 
 import jakarta.validation.Valid;
+import jakarta.persistence.EntityManager;
+import jakarta.transaction.Transactional;
 
 @Service
 public class CommentService {
@@ -25,13 +28,15 @@ public class CommentService {
     private final CommentLikeRepository commentLikeRepository;
     private final CommentDislikeRepository commentDislikeRepository;
     private final RealtimeService realtimeService;
-    public CommentService(CommentRepository commentRepository, UserRepository userRepository, PostRepository postRepository, CommentLikeRepository commentLikeRepository, CommentDislikeRepository commentDislikeRepository, RealtimeService realtimeService){
+    private final EntityManager entityManager;
+    public CommentService(CommentRepository commentRepository, UserRepository userRepository, PostRepository postRepository, CommentLikeRepository commentLikeRepository, CommentDislikeRepository commentDislikeRepository, RealtimeService realtimeService, EntityManager entityManager){
         this.commentRepository = commentRepository;
         this.userRepository = userRepository;
         this.postRepository = postRepository;
         this.commentLikeRepository = commentLikeRepository;
         this.commentDislikeRepository = commentDislikeRepository;
         this.realtimeService = realtimeService;
+        this.entityManager = entityManager;
     }
 
     @CacheEvict(value = "comments", key = "#postId")
@@ -66,6 +71,7 @@ public class CommentService {
         .stream().map(this::mapToResponse).toList();
     }
 
+    @Transactional
     public Comment likeComment(Long commentId, String username) {
         User liker = userRepository.findByUsername(username).orElseThrow();
         Comment targetComment = commentRepository.findById(commentId).orElseThrow();
@@ -78,9 +84,13 @@ public class CommentService {
         commentLike.setLiker(liker);
         commentLike.setComment(targetComment);
 
-        targetComment.setLikes(targetComment.getLikes() + 1);
-
-        commentLikeRepository.save(commentLike);
+        try {
+            commentLikeRepository.save(commentLike);
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalStateException("You already liked this comment", exception);
+        }
+        commentRepository.addLikesById(targetComment.getId());
+        entityManager.refresh(targetComment);
 
         realtimeService.publishReaction(new ReactionUpdate(
             "comment", targetComment.getId(), targetComment.getLikes(), targetComment.getDislikes()
@@ -89,6 +99,7 @@ public class CommentService {
         return targetComment;
     }
 
+    @Transactional
     public Comment dislikeComment(Long commentId, String username) {
         User disliker = userRepository.findByUsername(username).orElseThrow();
         Comment targetComment = commentRepository.findById(commentId).orElseThrow();
@@ -101,9 +112,13 @@ public class CommentService {
         commentDislike.setDisliker(disliker);
         commentDislike.setComment(targetComment);
 
-        targetComment.setDislikes(targetComment.getDislikes() + 1);
-
-        commentDislikeRepository.save(commentDislike);
+        try {
+            commentDislikeRepository.save(commentDislike);
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalStateException("You already disliked this comment", exception);
+        }
+        commentRepository.addDislikesById(targetComment.getId());
+        entityManager.refresh(targetComment);
 
         realtimeService.publishReaction(new ReactionUpdate(
             "comment", targetComment.getId(), targetComment.getLikes(), targetComment.getDislikes()

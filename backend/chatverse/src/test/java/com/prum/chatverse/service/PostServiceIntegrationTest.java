@@ -1,12 +1,17 @@
 package com.prum.chatverse.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,7 +24,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.prum.chatverse.entity.Post;
+import com.prum.chatverse.entity.Comment;
 import com.prum.chatverse.entity.User;
+import com.prum.chatverse.repository.CommentRepository;
 import com.prum.chatverse.repository.LikeRepository;
 import com.prum.chatverse.repository.PostRepository;
 import com.prum.chatverse.repository.UserRepository;
@@ -40,6 +47,9 @@ class PostServiceIntegrationTest {
     PostService postService;
 
     @Autowired
+    CommentService commentService;
+
+    @Autowired
     UserRepository userRepository;
 
     @Autowired
@@ -47,6 +57,9 @@ class PostServiceIntegrationTest {
 
     @Autowired
     LikeRepository likeRepository;
+
+    @Autowired
+    CommentRepository commentRepository;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -144,6 +157,165 @@ class PostServiceIntegrationTest {
 
         } finally {
             executor.shutdown();
+        }
+    }
+
+    @Test
+    void concurrentPostDislikesShouldNotBeLost() throws Exception {
+        List<String> usernames = createUsers("postDislike", 10);
+        Post post = createPost(usernames.get(0));
+
+        runConcurrently(usernames, username -> postService.dislikePost(post.getId(), username));
+
+        Post updated = postRepository.findById(post.getId()).orElseThrow();
+        assertEquals(10, updated.getDislikes());
+    }
+
+    @Test
+    void concurrentCommentLikesShouldNotBeLost() throws Exception {
+        List<String> usernames = createUsers("commentLike", 10);
+        Comment comment = createComment(usernames.get(0));
+
+        runConcurrently(usernames, username -> commentService.likeComment(comment.getId(), username));
+
+        Comment updated = commentRepository.findById(comment.getId()).orElseThrow();
+        assertEquals(10, updated.getLikes());
+    }
+
+    @Test
+    void concurrentCommentDislikesShouldNotBeLost() throws Exception {
+        List<String> usernames = createUsers("commentDislike", 10);
+        Comment comment = createComment(usernames.get(0));
+
+        runConcurrently(usernames, username -> commentService.dislikeComment(comment.getId(), username));
+
+        Comment updated = commentRepository.findById(comment.getId()).orElseThrow();
+        assertEquals(10, updated.getDislikes());
+    }
+
+    @Test
+    void concurrentDuplicateReactionsShouldReturnAlreadyReactedErrors() throws Exception {
+        String username = createUsers("duplicateReaction", 1).get(0);
+        User user = userRepository.findByUsername(username).orElseThrow();
+        Post post = createPost(username);
+        Comment comment = createComment(username);
+
+        assertOneDuplicateRejected(() -> postService.likePost(post.getId(), username), "You already liked the post");
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM likes WHERE liker_id = ? AND post_id = ?",
+                Integer.class, user.getId(), post.getId()));
+        assertEquals(1, postRepository.findById(post.getId()).orElseThrow().getLikes());
+
+        assertOneDuplicateRejected(() -> postService.dislikePost(post.getId(), username), "You already disliked the post");
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM dislike WHERE disliker_id = ? AND post_id = ?",
+                Integer.class, user.getId(), post.getId()));
+        assertEquals(1, postRepository.findById(post.getId()).orElseThrow().getDislikes());
+
+        assertOneDuplicateRejected(() -> commentService.likeComment(comment.getId(), username), "You already liked this comment");
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM comment_likes WHERE liker_id = ? AND comment_id = ?",
+                Integer.class, user.getId(), comment.getId()));
+        assertEquals(1, commentRepository.findById(comment.getId()).orElseThrow().getLikes());
+
+        assertOneDuplicateRejected(() -> commentService.dislikeComment(comment.getId(), username), "You already disliked this comment");
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM comment_dislikes WHERE disliker_id = ? AND comment_id = ?",
+                Integer.class, user.getId(), comment.getId()));
+        assertEquals(1, commentRepository.findById(comment.getId()).orElseThrow().getDislikes());
+    }
+
+    private List<String> createUsers(String prefix, int count) {
+        String uniquePrefix = prefix + UUID.randomUUID().toString().replace("-", "");
+        List<String> usernames = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            User user = new User();
+            user.setUsername(uniquePrefix + i);
+            userRepository.save(user);
+            usernames.add(user.getUsername());
+        }
+        return usernames;
+    }
+
+    private Post createPost(String authorUsername) {
+        User author = userRepository.findByUsername(authorUsername).orElseThrow();
+        Post post = new Post();
+        post.setContent("Reaction integration test post");
+        post.setAuthor(author);
+        return postRepository.save(post);
+    }
+
+    private Comment createComment(String authorUsername) {
+        User author = userRepository.findByUsername(authorUsername).orElseThrow();
+        Post post = createPost(authorUsername);
+        Comment comment = new Comment();
+        comment.setContent("Reaction integration test comment");
+        comment.setAuthor(author);
+        comment.setPost(post);
+        return commentRepository.save(comment);
+    }
+
+    private void runConcurrently(List<String> usernames, Consumer<String> operation) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(usernames.size());
+        CountDownLatch ready = new CountDownLatch(usernames.size());
+        CountDownLatch start = new CountDownLatch(1);
+
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (String username : usernames) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    operation.accept(username);
+                    return null;
+                }));
+            }
+
+            if (!ready.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Concurrent tasks did not become ready");
+            }
+            start.countDown();
+            for (Future<?> future : futures) {
+                future.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private void assertOneDuplicateRejected(Runnable operation, String expectedMessage) throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try {
+            List<Future<RuntimeException>> futures = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    try {
+                        operation.run();
+                        return null;
+                    } catch (RuntimeException exception) {
+                        return exception;
+                    }
+                }));
+            }
+
+            if (!ready.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Duplicate reaction tasks did not become ready");
+            }
+            start.countDown();
+            RuntimeException first = futures.get(0).get(30, TimeUnit.SECONDS);
+            RuntimeException second = futures.get(1).get(30, TimeUnit.SECONDS);
+
+            assertEquals(1, (first == null ? 1 : 0) + (second == null ? 1 : 0));
+            RuntimeException rejection = first == null ? second : first;
+            assertInstanceOf(IllegalStateException.class, rejection);
+            assertEquals(expectedMessage, rejection.getMessage());
+        } finally {
+            executor.shutdownNow();
         }
     }
 }

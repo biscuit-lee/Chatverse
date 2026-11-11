@@ -8,6 +8,11 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
+@Table(name = "dislike",
+    uniqueConstraints = {
+        @UniqueConstraint(columnNames = {"disliker_id", "post_id"})
+    }
+)
 @Getter
 @Setter
 @NoArgsConstructor

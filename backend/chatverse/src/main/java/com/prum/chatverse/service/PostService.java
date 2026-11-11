@@ -5,6 +5,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
 import com.prum.chatverse.repository.*;
 
 import jakarta.persistence.EntityManager;
@@ -73,9 +74,11 @@ public class PostService {
         likeObj.setPost(targetPost);
 
 
-        //targetPost.setLikes(targetPost.getLikes() + 1);
-
-        likeRepository.save(likeObj);
+        try {
+            likeRepository.save(likeObj);
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalStateException("You already liked the post", exception);
+        }
         postRepository.addLikesById(targetPost.getId());
         entityManager.refresh(targetPost);
         realtimeService.publishReaction(new ReactionUpdate(
@@ -85,6 +88,7 @@ public class PostService {
         return targetPost;
     }
 
+    @Transactional
     public Post dislikePost(Long id, String username){
     User disliker = userRepository.findByUsername(username).orElseThrow();
     Post targetPost = postRepository.findById(id).orElseThrow();
@@ -101,9 +105,13 @@ public class PostService {
 
 
 
-    targetPost.setDislikes(targetPost.getDislikes() + 1);
-
-    dislikeRepository.save(dislikeObj);
+    try {
+        dislikeRepository.save(dislikeObj);
+    } catch (DataIntegrityViolationException exception) {
+        throw new IllegalStateException("You already disliked the post", exception);
+    }
+    postRepository.addDislikesById(targetPost.getId());
+    entityManager.refresh(targetPost);
 
     realtimeService.publishReaction(new ReactionUpdate(
         "post", targetPost.getId(), targetPost.getLikes(), targetPost.getDislikes()

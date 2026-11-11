@@ -2,6 +2,7 @@ package com.prum.chatverse.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -13,6 +14,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import jakarta.persistence.EntityManager;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -41,6 +43,9 @@ public class PostServiceTest {
 
     @Mock
     private RealtimeService realtimeService;
+
+    @Mock
+    private EntityManager entityManager;
 
     @InjectMocks
     private PostService postService;
@@ -87,6 +92,7 @@ public class PostServiceTest {
         fakeUser.setUsername("bob");
 
         Post fakePost = new Post();
+        fakePost.setId(1L);
         fakePost.setLikes(5);
 
         when(userRepository.findByUsername("bob")).thenReturn(Optional.of(fakeUser));
@@ -97,10 +103,12 @@ public class PostServiceTest {
 
         Post result = postService.likePost(1L, "bob");
 
-        assertEquals(6, result.getLikes());
+        assertSame(fakePost, result);
 
         // verify if the service actually called saved
         verify(likeRepository).save(any(Like.class));
+        verify(postRepository).addLikesById(1L);
+        verify(entityManager).refresh(fakePost);
 
         verify(realtimeService).publishReaction(any());
     }
