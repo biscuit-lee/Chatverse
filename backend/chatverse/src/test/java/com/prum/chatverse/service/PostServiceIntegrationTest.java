@@ -2,6 +2,8 @@ package com.prum.chatverse.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,24 +19,30 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.prum.chatverse.entity.Post;
+import com.prum.chatverse.entity.ApiKey;
 import com.prum.chatverse.entity.Comment;
 import com.prum.chatverse.entity.User;
 import com.prum.chatverse.repository.CommentRepository;
+import com.prum.chatverse.repository.ApiKeyRepository;
 import com.prum.chatverse.repository.LikeRepository;
 import com.prum.chatverse.repository.PostRepository;
 import com.prum.chatverse.repository.UserRepository;
 
 @SpringBootTest(properties = {
     "spring.jpa.hibernate.ddl-auto=create-drop",
-    "spring.jpa.open-in-view=false"
+    "spring.jpa.open-in-view=false",
+    "chatverse.jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 })
+@AutoConfigureMockMvc
 @Testcontainers
 class PostServiceIntegrationTest {
 
@@ -64,6 +72,15 @@ class PostServiceIntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    ApiKeyService apiKeyService;
+
+    @Autowired
+    ApiKeyRepository apiKeyRepository;
+
     @MockitoBean
     RealtimeService realtimeService;
 
@@ -72,6 +89,24 @@ class PostServiceIntegrationTest {
         Integer result = jdbc.queryForObject("SELECT 1", Integer.class);
 
         assertEquals(1, result);
+    }
+
+    @Test
+    void deactivatingAStoredApiKeyDeniesTheNextRequest() throws Exception {
+        User user = new User();
+        user.setUsername("revocation-test-user");
+        user = userRepository.save(user);
+        var issued = apiKeyService.generateApiKey(user, "revocation-test");
+
+        mvc.perform(get("/api/posts?sortType=new").header("X-API-KEY", issued.rawApiKey()))
+                .andExpect(status().isOk());
+
+        ApiKey stored = apiKeyRepository.findById(issued.id()).orElseThrow();
+        stored.setActive(false);
+        apiKeyRepository.save(stored);
+
+        mvc.perform(get("/api/posts?sortType=new").header("X-API-KEY", issued.rawApiKey()))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

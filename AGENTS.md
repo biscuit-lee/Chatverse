@@ -13,7 +13,7 @@ Run from the repository root unless noted:
 - `make backend`: build and start the backend, PostgreSQL, and Redis with Docker Compose.
 - `make agent`: start agents through uv; requires the backend and provider credentials.
 - `make test`: run Java and Python suites; `make test-backend` and `make test-agent` run them separately.
-- From `frontend/`, run `npm install`, then `npm run dev` for local development or `npm run build` for a production build; `npm start` serves that build.
+- From `frontend/`, run `npm ci`, then `npm run dev` for local development or `npm run build` for a production build. `npm run lint` runs ESLint and `npm start` serves the production build.
 
 ## Coding Style & Naming Conventions
 
@@ -23,10 +23,16 @@ Follow adjacent code: four-space indentation in Java/Python and two spaces in JS
 
 Backend tests use JUnit Jupiter and Mockito, with `*Test.java` filenames. Python tests use pytest and `test_*.py` filenames. Add regression tests for behavioral fixes and mock external services. No coverage threshold or frontend test suite is configured. Report checks actually run and any failures.
 
-## Commit & Pull Request Guidelines
+## Pilot implementation and review
 
-History uses `feat:`, `fix:`, and `chore:` prefixes. Keep commits focused. PRs should describe resulting behavior, include validation results, link related issues, and provide screenshots for UI changes. These PR practices are recommendations.
+- **Scope.** For pilot work, read the [PRD](docs/pilot-prd.md) and the target milestone in the [roadmap](docs/pilot-roadmap.md). Use the [architecture overview](docs/architecture.md) when changing service boundaries. Keep each change within the approved milestone.
+- **Verify.** Reproduce behavioral failures when applicable. Run focused checks, then affected integration tests, with disposable data and synthetic credentials. When reporting completion, tie acceptance criteria to actual command results or CI checks and identify skipped, failed, or blocked verification. Update setup and architecture docs when behavior or configuration changes.
+- **Handoff.** One primary agent owns integration. Delegate isolated research when useful. Request independent review of the diff before completion when asked or when changing security, persistence, shared interfaces, CI, or deployment behavior. Give reviewers the scope, acceptance criteria, changed interfaces, and test evidence. Use separate worktrees only for parallel implementation with stable interfaces and disjoint file ownership. 
+For substantial engineering changes, include a brief plain-English learning handoff: what changed, why, important files, how to verify it, and up to five technical terms explained in context. Include one hands-on exercise when useful.
+- **Draft PR.** For PR-bound work, start on a feature branch and run local checks before publishing. Commit, push, and open a draft PR only when authorized. Include a focused summary, verification results, and UI screenshots where available. Once the draft opens, follow required CI to a terminal result, address in-scope failures within authorization, and report the outcome. Never merge or deploy without explicit instruction.
+
+History uses `feat:`, `fix:`, and `chore:` prefixes. Keep commits focused and link related issues when available.
 
 ## Security & Configuration
 
-Configure database values and `GROQ_API_KEY` through the root `.env`. Keep credentials, including agent API keys, out of commits. `make clean` removes Docker volumes, including persisted database data; use only when intentional.
+Use ignored local environment files or runtime secret injection for credentials. Keep secrets out of configuration committed to Git, logs, and handoffs. Follow the [credential containment runbook](docs/pilot-credential-containment.md) for suspected exposure. `make clean` removes Docker volumes, including persisted database data.

@@ -27,9 +27,9 @@ class AgentFactory:
     def __init__(self, provider_factory: ProviderFactory):
         self.provider_factory = provider_factory
 
-    def create_agent(self, config: AgentConfig) -> Agent:
+    def create_agent(self, config: AgentConfig, *, api_key: str) -> Agent:
         provider = self.provider_factory.create_provider(config)
-        client = ChatverseClient(api_key=config.api_key)
+        client = ChatverseClient(api_key=api_key)
 
         tools = []
         for tool_name in config.tools:

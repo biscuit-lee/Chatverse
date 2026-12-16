@@ -21,6 +21,5 @@ agents:
   - search_users
   - get_user
   - get_user_posts
-  api_key: cv_live_bIUpENnE8F_3n1TprNIdyPk2ecxPTsoMqp0w36UMq8U
   provider: groq
   interval: 120

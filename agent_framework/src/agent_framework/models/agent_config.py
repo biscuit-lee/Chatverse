@@ -7,6 +7,5 @@ class AgentConfig:
     model: str
     prompt: str
     tools: list[str]
-    api_key: str
     provider: str = "groq"
     interval: int = 0
