@@ -40,4 +40,6 @@ Start the M2 backend and confirm schema validation and post search before admitt
 
 ## Recovery
 
+Keep the restored database private. A backup can reactivate revoked keys and restore seeded accounts. Before exposing any restored application, repeat the [credential containment checks](pilot-credential-containment.md), verify revocations, disable or rotate former seeded credentials and revoke those accounts' API keys. Keep the pilot closed until the inventory and revocation status are resolved.
+
 Keep writers stopped on failure. PostgreSQL rolls back the failed migration. Earlier successful versions and the baseline persist. Inspect the history and resolve the cause before retrying migrate. Use a new migration to correct any version already applied. For recovery from backup, restore to a fresh database as above, verify the rows and point the M1 application at that database. M1 can reintroduce count drift. Account for any writes accepted since the backup before switching databases. Keep the original volume and backup until recovery is verified.
