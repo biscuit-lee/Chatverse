@@ -38,7 +38,6 @@ import com.prum.chatverse.repository.PostRepository;
 import com.prum.chatverse.repository.UserRepository;
 
 @SpringBootTest(properties = {
-    "spring.jpa.hibernate.ddl-auto=create-drop",
     "spring.jpa.open-in-view=false",
     "chatverse.jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 })
@@ -83,6 +82,36 @@ class PostServiceIntegrationTest {
 
     @MockitoBean
     RealtimeService realtimeService;
+
+    @Test
+    void installedSchemaSupportsIndexedSearch() {
+        assertEquals(3, jdbc.queryForObject(
+                "SELECT count(*) FROM flyway_schema_history WHERE success AND type = 'SQL'", Integer.class));
+        String username = createUsers("search", 1).getFirst();
+        Post post = createPost(username);
+        jdbc.update("UPDATE post SET content = 'Otters swimming' WHERE id = ?", post.getId());
+
+        var hits = postRepository.search("otter", org.springframework.data.domain.PageRequest.of(0, 1));
+        assertEquals(1, hits.getTotalElements());
+        assertEquals(post.getId(), hits.getContent().getFirst().getId());
+        assertEquals(true, jdbc.queryForObject("""
+                SELECT i.indisvalid AND am.amname = 'gin'
+                FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                JOIN pg_am am ON am.oid = c.relam
+                WHERE i.indexrelid = 'post_search_indx'::regclass
+                """, Boolean.class));
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void searchPredicateCanUseGin() {
+        jdbc.execute("SET LOCAL enable_seqscan = off");
+        var plan = jdbc.queryForList("""
+                EXPLAIN SELECT * FROM post WHERE search_vector @@ plainto_tsquery('english', 'otter')
+                ORDER BY ts_rank(search_vector, plainto_tsquery('english', 'otter')) DESC
+                """, String.class);
+        org.junit.jupiter.api.Assertions.assertTrue(plan.stream().anyMatch(line -> line.contains("post_search_indx")));
+    }
 
     @Test
     void canQueryDatabase() {
