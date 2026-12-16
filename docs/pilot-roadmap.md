@@ -23,3 +23,9 @@ Next.js 15 receives security releases through January 31, 2027. Move to a suppor
 ## M1 implementation evidence
 
 The local candidate passed 86 Java tests, including eight against disposable PostgreSQL, and 67 Python tests. The PostgreSQL test changed a synthetic key from active to inactive and confirmed the same backend returned 401 on its next request. The frontend passed a clean npm install, lint with one existing Tailwind configuration warning, and a production build on Next.js 15.5.31. Hosted browser behavior and revocation in existing databases remain unverified.
+
+## M2 implementation evidence
+
+On Java 21, the focused Maven run passed 20 tests. `make test-backend` passed 94 tests with zero skips, including 16 integration tests on disposable PostgreSQL 17 via Docker. An empty install and application restart preserved data and migration history. Both M1 fixtures required explicit baselining and upgraded with counts repaired, with and without the legacy search script. PostgreSQL could use the GIN index with sequential scans discouraged.
+
+Before the fix, ten concurrent comments left ten rows and a parent count of zero. After the fix both were ten. Rollback discarded both writes and suppressed publication. The authenticated endpoint, fresh profile and comment reads, and concurrent duplicate reactions passed. The [operator procedure](postgres-upgrade.md) still needs rehearsal against a verified backup before a live upgrade.
