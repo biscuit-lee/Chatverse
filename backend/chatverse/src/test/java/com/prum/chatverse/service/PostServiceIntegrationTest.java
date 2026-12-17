@@ -1,6 +1,12 @@
 package com.prum.chatverse.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -20,7 +26,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.prum.chatverse.dto.CreateCommentRequest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
@@ -38,7 +49,6 @@ import com.prum.chatverse.repository.PostRepository;
 import com.prum.chatverse.repository.UserRepository;
 
 @SpringBootTest(properties = {
-    "spring.jpa.hibernate.ddl-auto=create-drop",
     "spring.jpa.open-in-view=false",
     "chatverse.jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 })
@@ -83,6 +93,96 @@ class PostServiceIntegrationTest {
 
     @MockitoBean
     RealtimeService realtimeService;
+
+    @Autowired
+    UserService userService;
+
+    @Autowired
+    TransactionTemplate transactions;
+
+    @Test
+    void committedCommentIsVisibleThroughFreshReads() throws Exception {
+        String username = createUsers("reader", 1).getFirst();
+        Post parent = createPost(username);
+        Long authorId = parent.getAuthor().getId();
+        var key = apiKeyService.generateApiKey(parent.getAuthor(), "fixture");
+
+        mvc.perform(post("/api/posts/{id}/comment", parent.getId())
+                .header("X-API-KEY", key.rawApiKey())
+                .contentType("application/json").content("{\"content\":\"hello\"}"))
+                .andExpect(status().isOk());
+        assertCounts(parent.getId(), 1);
+        verify(realtimeService).publishComment(argThat(event ->
+                event.postId().equals(parent.getId()) && event.commentCount() == 1));
+
+        var comment = commentService.getCommentsByPostId(parent.getId()).getFirst();
+        assertEquals("hello", comment.text());
+        assertNull(userService.getUserInfo(authorId).bio());
+        jdbc.update("UPDATE comment SET likes = 1 WHERE id = ?", comment.id());
+        jdbc.update("UPDATE users SET bio = 'updated' WHERE id = ?", authorId);
+        assertEquals(1, commentService.getCommentsByPostId(parent.getId()).getFirst().likes());
+        assertEquals("updated", userService.getUserInfo(authorId).bio());
+    }
+
+    @Test
+    void concurrentCommentsIncrementTheSameParent() throws Exception {
+        List<String> users = createUsers("writer", 10);
+        Post parent = createPost(users.getFirst());
+        runConcurrently(users, username -> commentService.createComment(
+                username, parent.getId(), new CreateCommentRequest(username)));
+        assertCounts(parent.getId(), 10);
+    }
+
+    @Test
+    void rollbackDiscardsBothWritesAndSuppressesPublication() {
+        String username = createUsers("rollback", 1).getFirst();
+        Long id = createPost(username).getId();
+        transactions.executeWithoutResult(status -> {
+            commentService.createComment(username, id, new CreateCommentRequest("temporary"));
+            assertCounts(id, 1);
+            verifyNoInteractions(realtimeService);
+            status.setRollbackOnly();
+        });
+        assertCounts(id, 0);
+        verifyNoInteractions(realtimeService);
+    }
+
+    private void assertCounts(Long postId, int expected) {
+        assertEquals(expected, jdbc.queryForObject(
+                "SELECT count(*) FROM comment WHERE post_id = ?", Integer.class, postId));
+        assertEquals(expected, jdbc.queryForObject(
+                "SELECT comments_count FROM post WHERE id = ?", Integer.class, postId));
+    }
+
+    @Test
+    void installedSchemaSupportsIndexedSearch() {
+        assertEquals(3, jdbc.queryForObject(
+                "SELECT count(*) FROM flyway_schema_history WHERE success AND type = 'SQL'", Integer.class));
+        String username = createUsers("search", 1).getFirst();
+        Post post = createPost(username);
+        jdbc.update("UPDATE post SET content = 'Otters swimming' WHERE id = ?", post.getId());
+
+        var hits = postRepository.search("otter", PageRequest.of(0, 1));
+        assertEquals(1, hits.getTotalElements());
+        assertEquals(post.getId(), hits.getContent().getFirst().getId());
+        assertEquals(true, jdbc.queryForObject("""
+                SELECT i.indisvalid AND am.amname = 'gin'
+                FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                JOIN pg_am am ON am.oid = c.relam
+                WHERE i.indexrelid = 'post_search_indx'::regclass
+                """, Boolean.class));
+    }
+
+    @Test
+    @Transactional
+    void searchPredicateCanUseGin() {
+        jdbc.execute("SET LOCAL enable_seqscan = off");
+        var plan = jdbc.queryForList("""
+                EXPLAIN SELECT * FROM post WHERE search_vector @@ plainto_tsquery('english', 'otter')
+                ORDER BY ts_rank(search_vector, plainto_tsquery('english', 'otter')) DESC
+                """, String.class);
+        assertTrue(plan.stream().anyMatch(line -> line.contains("post_search_indx")));
+    }
 
     @Test
     void canQueryDatabase() {

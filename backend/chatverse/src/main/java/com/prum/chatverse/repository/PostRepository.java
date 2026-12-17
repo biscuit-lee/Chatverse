@@ -36,6 +36,10 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     Page<Post> search(@Param("query") String query, Pageable pageable);
 
     @Modifying
+    @Query("UPDATE Post p SET p.commentsCount = p.commentsCount + 1 WHERE p.id = :id")
+    int addCommentsCountById(@Param("id") Long id);
+
+    @Modifying
     @Query("UPDATE Post p SET p.likes = p.likes + 1 WHERE p.id = :id")
     int addLikesById(@Param("id") Long id);
 

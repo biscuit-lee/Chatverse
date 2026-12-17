@@ -2,8 +2,9 @@ package com.prum.chatverse.service;
 
 import java.util.List;
 
-import org.hibernate.annotations.Cache;
-import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -14,11 +15,8 @@ import com.prum.chatverse.dto.ReactionUpdate;
 import com.prum.chatverse.entity.*;
 import com.prum.chatverse.repository.*;
 
-import org.springframework.cache.annotation.CacheEvict;
-
 import jakarta.validation.Valid;
 import jakarta.persistence.EntityManager;
-import jakarta.transaction.Transactional;
 
 @Service
 public class CommentService {
@@ -29,7 +27,12 @@ public class CommentService {
     private final CommentDislikeRepository commentDislikeRepository;
     private final RealtimeService realtimeService;
     private final EntityManager entityManager;
-    public CommentService(CommentRepository commentRepository, UserRepository userRepository, PostRepository postRepository, CommentLikeRepository commentLikeRepository, CommentDislikeRepository commentDislikeRepository, RealtimeService realtimeService, EntityManager entityManager){
+    private final ApplicationEventPublisher events;
+
+    public CommentService(CommentRepository commentRepository, UserRepository userRepository,
+            PostRepository postRepository, CommentLikeRepository commentLikeRepository,
+            CommentDislikeRepository commentDislikeRepository, RealtimeService realtimeService,
+            EntityManager entityManager, ApplicationEventPublisher events) {
         this.commentRepository = commentRepository;
         this.userRepository = userRepository;
         this.postRepository = postRepository;
@@ -37,9 +40,10 @@ public class CommentService {
         this.commentDislikeRepository = commentDislikeRepository;
         this.realtimeService = realtimeService;
         this.entityManager = entityManager;
+        this.events = events;
     }
 
-    @CacheEvict(value = "comments", key = "#postId")
+    @Transactional
     public CommentResponse createComment(String username, Long postId, @Valid CreateCommentRequest createCommentRequest){
         Post targetPost = postRepository.findById(postId).orElseThrow();
         User commenter = userRepository.findByUsername(username).orElseThrow();
@@ -56,16 +60,24 @@ public class CommentService {
 
         Comment saved = commentRepository.save(newComment);
 
-        targetPost.setCommentsCount(targetPost.getCommentsCount() + 1);
+        if (postRepository.addCommentsCountById(postId) != 1) {
+            throw new IllegalStateException("Expected one parent post for comment");
+        }
+        entityManager.refresh(targetPost);
 
         CommentResponse response = mapToResponse(saved);
 
-        realtimeService.publishComment(new CommentEvent(targetPost.getId(), response, targetPost.getCommentsCount()));
+        events.publishEvent(new CommentEvent(targetPost.getId(), response, targetPost.getCommentsCount()));
 
         return response;
     }
 
-    @Cacheable(value = "comments", key = "#postId")
+    @TransactionalEventListener
+    public void publishCommittedComment(CommentEvent event) {
+        realtimeService.publishComment(event);
+    }
+
+    @Transactional(readOnly = true)
     public List<CommentResponse> getCommentsByPostId(Long postId){
         return commentRepository.findByPostId(postId)
         .stream().map(this::mapToResponse).toList();

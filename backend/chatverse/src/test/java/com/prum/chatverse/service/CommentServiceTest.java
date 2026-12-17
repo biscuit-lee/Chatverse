@@ -11,6 +11,9 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
+import jakarta.persistence.EntityManager;
+import com.prum.chatverse.dto.CommentEvent;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -47,6 +50,12 @@ public class CommentServiceTest {
     @Mock
     private RealtimeService realtimeService;
 
+    @Mock
+    private EntityManager entityManager;
+
+    @Mock
+    private ApplicationEventPublisher events;
+
     @InjectMocks
     private CommentService commentService;
 
@@ -73,13 +82,15 @@ public class CommentServiceTest {
         when(postRepository.findById(fakePostId)).thenReturn(Optional.of(fakePost));
         when(userRepository.findByUsername(fakeName)).thenReturn(Optional.of(fakeUser));
         when(commentRepository.save(any(Comment.class))).thenReturn(savedComment);
+        when(postRepository.addCommentsCountById(fakePostId)).thenReturn(1);
         CommentResponse result = commentService.createComment(fakeName, fakePostId, newRequest);
 
         assertEquals(result.text(),commentContent);
 
         verify(commentRepository).save(any(Comment.class));
 
-        verify(realtimeService).publishComment(any());
+        verify(entityManager).refresh(fakePost);
+        verify(events).publishEvent(any(CommentEvent.class));
     }
 
     @Test
